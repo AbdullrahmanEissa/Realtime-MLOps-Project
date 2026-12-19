@@ -1,6 +1,6 @@
 # Churn Model MLOps Demo
 
-A simple demonstration of MLOps practices for a customer churn prediction model.
+A simple demonstration of MLOps practices for a customer churn prediction model deployed on Amazon EKS with KServe and ArgoCD.
 
 ## What Does This Model Do?
 
@@ -37,16 +37,27 @@ This helps businesses **save customers proactively** instead of reacting after t
 
 ## Project Structure
 
-```
 churn-model/
 ├── generate_data.py          # Generate synthetic churn dataset
 ├── train.py                   # Train the model
 ├── api.py                     # FastAPI inference server
+├── index.html                 # Web interface for predictions
 ├── requirements.txt           # Python dependencies
+├── Dockerfile                 # Container image
+├── .dvc/config               # DVC configuration
+├── models/
+│   └── churn_model.pkl.dvc   # DVC metadata for model
+├── k8s/
+│   ├── serviceaccount.yaml   # Namespace, ServiceAccount, and S3 secret
+│   └── inference.yaml        # KServe InferenceService manifest
+├── .github/workflows/
+│   └── mlops-pipeline.yaml   # GitHub Actions CI/CD
+└── argocd/
+└── application.yaml      # ArgoCD Application manifest
 
-```
+## MLOps Pipeline Steps
 
-## 1. Initial Setup
+### 1. Initial Setup
 
 ```bash
 # Install dependencies
@@ -60,14 +71,146 @@ python train.py
 
 # Test API locally
 python api.py
-# Visit http://localhost:8000/docs
-```
+# Visit http://localhost:8000 for the Web UI or http://localhost:8000/docs for Swagger docs
 
-## API Usage
+2. DVC Setup & Push Model to S3
 
-#You can use the HTML webpage at http://localhost:8000, or send a direct POST request using cURL:
+bash
+# Configure AWS credentials (if not already done)
+export AWS_ACCESS_KEY_ID=your-key
+export AWS_SECRET_ACCESS_KEY=your-secret
+export AWS_DEFAULT_REGION=eu-north-1
 
-```bash
+# Create S3 bucket in eu-north-1
+aws s3 mb s3://my-bucket --region eu-north-1
+
+# Initialize DVC and configure S3 remote
+dvc init
+dvc remote add -d myremote s3://my-bucket/churn-model
+
+# Track model with DVC and push to S3
+dvc add models/churn_model.pkl
+dvc push
+
+# Verify model is in S3
+aws s3 ls s3://my-bucket/churn-model/models/ --recursive
+
+# Commit DVC metadata
+git add models/churn_model.pkl.dvc .dvc/ .gitignore
+git commit -m "Track model with DVC"
+
+
+3. Amazon EKS Cluster Setup (eu-north-1)
+
+Create an EKS cluster with managed worker nodes using eksctl:
+bash
+# Create EKS cluster in eu-north-1
+eksctl create cluster \
+  --name churn-model-cluster \
+  --region eu-north-1 \
+  --nodegroup-name standard-workers \
+  --node-type t3.medium \
+  --nodes 2 \
+  --managed
+
+# Update local kubeconfig
+aws eks update-kubeconfig --region eu-north-1 --name churn-model-cluster
+
+
+4. KServe Setup on EKS
+
+Install the KServe dependencies (Cert-Manager) and KServe CRDs:
+bash
+# Install Cert-Manager (required for KServe webhooks)
+kubectl apply -f https://github.com/cert-manager/cert-manager/releases/download/v1.13.0/cert-manager.yaml
+kubectl wait --for=condition=Available --timeout=300s deployment/cert-manager-webhook -n cert-manager
+
+# Install KServe (includes kserve namespace and CRDs)
+kubectl apply -f https://github.com/kserve/kserve/releases/download/v0.11.0/kserve.yaml
+kubectl apply -f https://github.com/kserve/kserve/releases/download/v0.11.0/kserve-runtimes.yaml
+
+# Create namespace, ServiceAccount and S3 secret for KServe
+# Update k8s/serviceaccount.yaml with your AWS credentials and eu-north-1 region first
+kubectl apply -f k8s/serviceaccount.yaml
+
+# Deploy InferenceService
+kubectl apply -f k8s/inference.yaml
+
+# Wait for InferenceService to be ready
+kubectl get inferenceservice churn-predictor -n churn-model -w
+
+
+5. Test KServe Inference on EKS
+
+Once READY is True, get the external LoadBalancer URL assigned by EKS:
+bash
+# Get the InferenceService external URL
+SERVICE_URL=\$(kubectl get inferenceservice churn-predictor -n churn-model -o jsonpath='{.status.url}')
+echo "KServe Endpoint: \$SERVICE_URL"
+
+# Test prediction with curl
+# Order: age, tenure_months, monthly_charges, total_charges, num_support_calls
+curl -X POST "\${SERVICE_URL}/v1/models/churn-predictor:predict" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "instances": [
+      [45, 24, 79.99, 1920.00, 3]
+    ]
+  }'
+
+(Note: If testing before DNS is configured or running in RawDeployment mode without an Ingress controller, you can still port-forward to test: kubectl port-forward -n churn-model svc/churn-predictor-predictor 8080:80.)
+Expected response:
+json
+{
+  "predictions": [1]
+}
+
+6. GitHub Actions CI/CD
+
+Required Repository Secrets:
+• AWS_ACCESS_KEY_ID
+• AWS_SECRET_ACCESS_KEY
+Pipeline Flow:
+1. Checkout code from CI/CD branch
+2. Generate dataset & train model
+3. Push model artifact to S3 (eu-north-1) via DVC
+4. Build Docker image & push to Amazon ECR (eu-north-1)
+5. Update k8s/inference.yaml with the new ECR image tag
+6. Commit changes back to Git (triggers ArgoCD sync)
+
+7. ArgoCD (GitOps) on EKS
+
+bash
+# Install ArgoCD (includes Application and ApplicationSet CRDs)
+kubectl create namespace argocd
+kubectl apply -n argocd -f https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml
+
+# Deploy ArgoCD Application
+kubectl apply -f argocd/application.yaml
+
+# Access ArgoCD UI locally via port-forward (or expose via LoadBalancer)
+kubectl port-forward svc/argocd-server -n argocd 8080:443
+
+# Get initial admin password
+kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath="{.data.password}" | base64 -d
+
+
+Complete MLOps Workflow
+
+1. Developer pushes code → GitHub (CI/CD branch)
+2. GitHub Actions triggered:
+	• Trains model
+	• Pushes model to S3 (DVC)
+	• Builds Docker image & pushes to ECR
+	• Updates k8s/inference.yaml
+3. ArgoCD detects change in k8s/inference.yaml
+4. ArgoCD syncs → Deploys updated manifest to Amazon EKS (eu-north-1)
+5. KServe serves the new model version on EKS
+
+Local API Usage
+
+You can use the HTML webpage at http://localhost:8000, or send a direct POST request using cURL:
+bash
 curl -X POST http://localhost:8000/predict \
   -H "Content-Type: application/json" \
   -d '{
@@ -77,12 +220,25 @@ curl -X POST http://localhost:8000/predict \
     "total_charges": 1920.00,
     "num_support_calls": 3
   }'
-```
 
 Response:
-```json
+json
 {
   "churn": 1,
   "churn_probability": 0.73
 }
-```
+
+Key Components
+
+• DVC: Version control for data and models in S3
+• Amazon S3: Remote storage for models and data (eu-north-1)
+• Amazon EKS: Managed Kubernetes cluster for production workloads (eu-north-1)
+• KServe: Serverless ML inference on Kubernetes
+• GitHub Actions: CI/CD automation
+• ArgoCD: GitOps continuous deployment
+
+Notes
+
+• Replace <AWS_ACCOUNT_ID>.dkr.ecr.eu-north-1.amazonaws.com in YAML files with your actual Amazon ECR registry URI
+• Replace your-org in argocd/application.yaml with your GitHub username/organization
+• Replace my-bucket with your S3 bucket name
