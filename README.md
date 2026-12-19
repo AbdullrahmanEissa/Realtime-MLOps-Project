@@ -65,6 +65,8 @@ python api.py
 
 ## API Usage
 
+#You can use the HTML webpage at http://localhost:8000, or send a direct POST request using cURL:
+
 ```bash
 curl -X POST http://localhost:8000/predict \
   -H "Content-Type: application/json" \
