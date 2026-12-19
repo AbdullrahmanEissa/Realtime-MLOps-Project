@@ -1,0 +1,20 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: churn-predictor
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com\<YOUR_GITHUB_USERNAME\>/Realtime-MLOps-Project.git
+    targetRevision: CI/CD
+    path: k8s
+  destination:
+    server: https://default.svc
+    namespace: churn-model
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
