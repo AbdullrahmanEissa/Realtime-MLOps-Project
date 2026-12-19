@@ -1,5 +1,6 @@
 """FastAPI inference server for churn prediction"""
 from fastapi import FastAPI
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
 import pickle
 import numpy as np
@@ -16,6 +17,10 @@ class CustomerData(BaseModel):
     monthly_charges: float
     total_charges: float
     num_support_calls: int
+
+@app.get("/")
+def read_root():
+    return FileResponse("index.html")
 
 @app.get("/health")
 def health():
