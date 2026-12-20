@@ -8,7 +8,7 @@ spec:
     serviceAccountName: kserve-s3-sa
     containers:
       - name: kserve-container
-        image: <AWS_ACCOUNT_ID>about:sanitized
+        image: https://amazonaws.com
         ports:
           - containerPort: 8000
             protocol: TCP
