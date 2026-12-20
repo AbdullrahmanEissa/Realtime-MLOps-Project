@@ -108,17 +108,22 @@ git commit -m "Track model with DVC"
 Create an EKS cluster with managed worker nodes using `eksctl`:
 
 ```bash
-# Create EKS cluster in eu-north-1
+# Create EKS cluster in eu-north-1 (Free Tier eligible nodes, unmanaged nodegroup)
 eksctl create cluster \
   --name churn-model-cluster \
   --region eu-north-1 \
-  --nodegroup-name standard-workers \
-  --node-type t3.medium \
+  --version 1.32 \
+  --zones eu-north-1a,eu-north-1b \
+  --nodegroup-name flex-workers \
+  --node-type m7i-flex.large \
   --nodes 2 \
-  --managed
+  --nodes-min 1 \
+  --nodes-max 2 \
+  --managed=false
 
 # Update local kubeconfig
 aws eks update-kubeconfig --region eu-north-1 --name churn-model-cluster
+
 ```
 
 ### 4. KServe Setup on EKS
@@ -126,13 +131,27 @@ aws eks update-kubeconfig --region eu-north-1 --name churn-model-cluster
 Install the KServe dependencies (Cert-Manager) and KServe CRDs:
 
 ```bash
-# Install Cert-Manager (required for KServe webhooks)
-kubectl apply -f https://github.com/cert-manager/cert-manager/releases/download/v1.13.0/cert-manager.yaml
+# Install Cert-Manager via Helm (required for KServe webhooks)
+helm install cert-manager oci://quay.io/jetstack/charts/cert-manager \
+  --version v1.16.2 \
+  --namespace cert-manager \
+  --create-namespace \
+  --set crds.enabled=true
+
 kubectl wait --for=condition=Available --timeout=300s deployment/cert-manager-webhook -n cert-manager
 
-# Install KServe (includes kserve namespace and CRDs)
-kubectl apply -f https://github.com/kserve/kserve/releases/download/v0.11.0/kserve.yaml
-kubectl apply -f https://github.com/kserve/kserve/releases/download/v0.11.0/kserve-runtimes.yaml
+# Install KServe CRDs & Controller via Helm (RawDeployment mode)
+helm install kserve-crd oci://ghcr.io/kserve/charts/kserve-crd \
+  --version v0.16.0 \
+  --namespace kserve \
+  --create-namespace
+
+helm install kserve oci://ghcr.io/kserve/charts/kserve \
+  --version v0.16.0 \
+  --namespace kserve \
+  --set kserve.controller.deploymentMode=RawDeployment
+
+kubectl wait --for=condition=Available --timeout=300s deployment/kserve-controller-manager -n kserve
 
 # Create namespace, ServiceAccount and S3 secret for KServe
 # Update k8s/serviceaccount.yaml with your AWS credentials and eu-north-1 region first
@@ -143,6 +162,7 @@ kubectl apply -f k8s/inference.yaml
 
 # Wait for InferenceService to be ready
 kubectl get inferenceservice churn-predictor -n churn-model -w
+
 ```
 
 ### 5. Test KServe Inference on EKS
