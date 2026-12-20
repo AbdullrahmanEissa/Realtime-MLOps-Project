@@ -126,7 +126,32 @@ aws eks update-kubeconfig --region eu-north-1 --name churn-model-cluster
 
 ```
 
-### 4. KServe Setup on EKS
+### 4. Build & Push Docker Image to Amazon ECR (`eu-north-1`)
+
+```bash
+AWS_ACCOUNT_ID=\$(aws sts get-caller-identity --query Account --output text)
+AWS_REGION=eu-north-1
+REPO_NAME=churn-predictor
+ECR_REGISTRY="\({AWS_ACCOUNT_ID}.dkr.ecr.\){AWS_REGION}.amazonaws.com"
+IMAGE_URI="\({ECR_REGISTRY}/\){REPO_NAME}:latest"
+
+# 1. Create ECR Repository (if it does not exist)
+aws ecr create-repository --repository-name "\(REPO_NAME" --region "\)AWS_REGION" 2>/dev/null || true
+
+# 2. Authenticate Docker with Amazon ECR
+aws ecr get-login-password --region "\$AWS_REGION" | docker login --username AWS --password-stdin "\$ECR_REGISTRY"
+
+# 3. Build Docker image locally
+docker build -t "\$REPO_NAME:latest" .
+
+# 4. Tag and push image to ECR
+docker tag "\(REPO_NAME:latest" "\)IMAGE_URI"
+docker push "\$IMAGE_URI"
+
+echo "Pushed Image URI: \$IMAGE_URI"
+```
+
+### 5. KServe Setup on EKS
 
 Install the KServe dependencies (Cert-Manager) and KServe CRDs:
 
@@ -165,7 +190,7 @@ kubectl get inferenceservice churn-predictor -n churn-model -w
 
 ```
 
-### 5. Test KServe Inference on EKS
+### 6. Test KServe Inference on EKS
 
 Once `READY` is `True`, get the external LoadBalancer URL assigned by EKS:
 
@@ -194,7 +219,7 @@ Expected response:
 }
 ```
 
-### 6. GitHub Actions CI/CD
+### 7. GitHub Actions CI/CD
 
 **Required Repository Secrets:**
 - `AWS_ACCESS_KEY_ID`
@@ -208,7 +233,7 @@ Expected response:
 5. Update `k8s/inference.yaml` with the new ECR image tag
 6. Commit changes back to Git (triggers ArgoCD sync)
 
-### 7. ArgoCD (GitOps) on EKS
+### 8. ArgoCD (GitOps) on EKS
 
 ```bash
 # Install ArgoCD (includes Application and ApplicationSet CRDs)
