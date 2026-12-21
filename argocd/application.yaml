@@ -6,11 +6,11 @@ metadata:
 spec:
   project: default
   source:
-    repoURL: https://github.com\<YOUR_GITHUB_USERNAME\>/Realtime-MLOps-Project.git
+    repoURL: https://github.com/AbdullrahmanEissa/Realtime-MLOps-Project.git
     targetRevision: CI/CD
     path: k8s
   destination:
-    server: https://default.svc
+    server: https://kubernetes.default.svc
     namespace: churn-model
   syncPolicy:
     automated:
