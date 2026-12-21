@@ -210,7 +210,7 @@ curl -X POST "\${SERVICE_URL}/v1/models/churn-predictor:predict" \
   }'
 ```
 
-*(Note: If testing before DNS is configured or running in RawDeployment mode without an Ingress controller, you can still port-forward to test: `kubectl port-forward -n churn-model svc/churn-predictor-predictor 8080:80`.)*
+*(Note: If testing before DNS is configured or running in RawDeployment mode without an Ingress controller, you can still port-forward to test: `kubectl port-forward -n churn-model svc/churn-predictor-predictor 8000:80`.)*
 
 Expected response:
 ```json
