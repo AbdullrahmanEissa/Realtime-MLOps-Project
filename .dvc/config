@@ -1,0 +1,5 @@
+[core]
+    remote = myremote
+['remote "myremote"']
+    url = s3://churn-model-predictor-storage/churn-model
+    region = eu-north-1
