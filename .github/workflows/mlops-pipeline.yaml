@@ -8,6 +8,10 @@ on:
       - 'k8s/**'
       - 'README.md'
 
+concurrency:
+  group: ci-cd-pipeline
+  cancel-in-progress: false
+
 permissions:
   contents: write
 
@@ -78,4 +82,8 @@ jobs:
           git config --local user.email "github-actions[bot]@https://github.com"
           git config --local user.name "github-actions[bot]"
           git add models/churn_model.pkl.dvc k8s/inference.yaml
-          git diff --quiet && git diff --staged --quiet || (git commit -m "Update model and image tag [${GITHUB_SHA::7}]" && git push)
+          if ! git diff --quiet || ! git diff --staged --quiet; then
+            git commit -m "Update model and image tag [${GITHUB_SHA::7}]"
+            git pull --rebase origin CI/CD
+            git push origin CI/CD
+          fi
