@@ -8,7 +8,7 @@ spec:
     serviceAccountName: kserve-s3-sa
     containers:
       - name: kserve-container
-        image: 287238358062.dkr.ecr.eu-north-1.amazonaws.com/churn-predictor:latest
+        image: 287238358062.dkr.ecr.eu-north-1.amazonaws.com/churn-predictor:f7150bd7db46acc20c4274c8175cafa049896ee1
         imagePullPolicy: Always
         ports:
           - containerPort: 8000
