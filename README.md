@@ -238,7 +238,10 @@ Expected response:
 ```bash
 # Install ArgoCD (includes Application and ApplicationSet CRDs)
 kubectl create namespace argocd
-kubectl apply -n argocd -f https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml
+kubectl apply --server-side -n argocd -f https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml
+
+# Wait for ArgoCD server to be ready
+kubectl wait --for=condition=Available --timeout=300s deployment/argocd-server -n argocd
 
 # Deploy ArgoCD Application
 kubectl apply -f argocd/application.yaml
