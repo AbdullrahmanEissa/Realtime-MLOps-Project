@@ -298,6 +298,22 @@ Response:
 - **GitHub Actions**: CI/CD automation
 - **ArgoCD**: GitOps continuous deployment
 
+## Cleanup (Avoid Ongoing AWS Charges)
+
+Delete the EKS cluster and verify that all CloudFormation stacks are removed:
+
+```bash
+# 1. Delete the EKS cluster and its nodegroup
+eksctl delete cluster --name churn-model-cluster --region eu-north-1 --wait
+
+# 2. Confirm no leftover CloudFormation stacks remain
+aws cloudformation list-stacks \
+  --region eu-north-1 \
+  --stack-status-filter CREATE_COMPLETE UPDATE_COMPLETE ROLLBACK_COMPLETE DELETE_IN_PROGRESS DELETE_FAILED \
+  --query "StackSummaries[?contains(StackName, 'churn-model-cluster')].[StackName,StackStatus]" \
+  --output table
+```
+
 ## Notes
 
 - Replace `<AWS_ACCOUNT_ID>.dkr.ecr.eu-north-1.amazonaws.com` in YAML files with your actual Amazon ECR registry URI
